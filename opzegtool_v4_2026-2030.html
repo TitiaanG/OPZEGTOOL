@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Opzegtermijn & Onthaaldag Calculator (2026–2030)</title>
+  <style>
+    :root { --blue:#0f6cbd; --bg:#f6f7f9; --card:#fff; --border:#ddd; --ok:#dff6dd; --warn:#fff4ce; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 24px; line-height: 1.35; }
+    h1 { margin: 0 0 6px; }
+    .muted { color:#555; margin-top:0; }
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap:16px; max-width:1200px; }
+    .card { border:1px solid var(--border); border-radius:12px; padding:16px; background:var(--card); }
+    label { display:block; font-weight:650; margin:10px 0 6px; }
+    input[type="date"] { padding:10px; width:100%; border:1px solid #ccc; border-radius:10px; box-sizing:border-box; }
+    .actions { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px; }
+    button { padding:10px 14px; border:0; border-radius:10px; background:var(--blue); color:#fff; font-weight:750; cursor:pointer; }
+    button.secondary { background:#fff; color:#111; border:1px solid #ccc; font-weight:650; }
+    button:disabled { opacity:.55; cursor:not-allowed; }
+    .msg { margin-top:12px; padding:10px; border-radius:10px; border:1px solid transparent; display:none; }
+    .msg.ok { display:block; background:var(--ok); border-color:#97d397; }
+    .msg.warn { display:block; background:var(--warn); border-color:#ffe08a; }
+    .out { display:grid; gap:10px; }
+    .outrow { display:flex; justify-content:space-between; gap:16px; padding:10px; border-radius:10px; background:var(--bg); }
+    .outrow strong { font-weight:800; }
+    .small { font-size:.92rem; color:#555; }
+    details { margin-top:12px; }
+    ul { margin:8px 0 0 18px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  </style>
+</head>
+
+<body>
+  <h1>Opzegtermijn & Onthaaldag Calculator (2026–2030)</h1>
+  <p class="muted">
+    Invoer: startdatum laatste werkervaring + <strong>aankondigingsdatum</strong> ("stopt op").
+    Opzeg start op de <strong>maandag na</strong> de aankondiging. Start bij jullie = <strong>eerste onthaaldag</strong> op/na de maandag na einde opzeg.
+    Valt een onthaaldag op een <strong>wettelijke feestdag</strong>, dan kiezen we automatisch de <strong>volgende</strong> onthaaldag.
+  </p>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Invoer</h2>
+
+      <label for="startDate">Startdatum vorige werkgever</label>
+      <input id="startDate" type="date" />
+
+      <label for="announceDate">Aankondigingsdatum ontslag (stopt op ...)</label>
+      <input id="announceDate" type="date" />
+
+      <div class="actions">
+        <button id="calcBtn" disabled>Bereken</button>
+        <button id="resetBtn" type="button" class="secondary">Reset</button>
+      </div>
+
+      <div id="msg" class="msg"></div>
+
+      <details>
+        <summary><strong>Gebruikte onthaaldagen</strong> <span class="small">(127 items, 2026–2030)</span></summary>
+        <div id="onthaaldagenList" class="small"></div>
+      </details>
+
+      <details>
+        <summary><strong>Wettelijke feestdagen (BE) die we overslaan</strong></summary>
+        <div class="small">
+          Vast: 1/1, 1/5, 21/7, 15/8, 1/11, 11/11, 25/12<br>
+          Variabel: Paasmaandag, O.L.H. Hemelvaart, Pinkstermaandag
+        </div>
+      </details>
+    </section>
+
+    <section class="card">
+      <h2>Resultaat</h2>
+      <div class="out" id="output">
+        <div class="outrow"><span>Anciënniteit (volle maanden)</span><strong>—</strong></div>
+        <div class="outrow"><span>Opzegtermijn (weken)</span><strong>—</strong></div>
+        <div class="outrow"><span>Start opzegtermijn (maandag na aankondiging)</span><strong>—</strong></div>
+        <div class="outrow"><span>Einde opzegtermijn (zondag)</span><strong>—</strong></div>
+        <div class="outrow"><span>Doeldatum start bij ons (maandag na einde)</span><strong>—</strong></div>
+        <div class="outrow"><span>Eerste geldige onthaaldag (≥ doeldatum, niet op feestdag)</span><strong>—</strong></div>
+        <div class="outrow"><span>Campus</span><strong>—</strong></div>
+      </div>
+
+      <div id="skipInfo" class="small" style="margin-top:12px;"></div>
+
+      <details>
+        <summary><strong>Regels (samenvatting)</strong></summary>
+        <ul>
+          <li>Anciënniteit = volle maanden tussen startdatum en aankondigingsdatum (Excel DATEDIF("m")-stijl).</li>
+          <li>Opzegweken volgens jullie tabel (0–&lt;3m=1w … vanaf 8j=13w).</li>
+          <li>Opzeg start: maandag volgend op aankondiging (altijd strikt na de datum).</li>
+          <li>Opzeg einde: zondag na N weken.</li>
+          <li>Start bij jullie: eerste onthaaldag op/na de maandag na einde opzeg.</li>
+          <li>Als die onthaaldag op een wettelijke feestdag valt, nemen we de volgende onthaaldag.</li>
+        </ul>
+      </details>
+    </section>
+  </div>
+
+<script>
+  // Onthaaldagen 2026–2030 (ingelezen uit jouw Excel)
+  const ONTHAALDAGEN = [{"date": "2026-02-16", "campus": "Merestraat"}, {"date": "2026-03-02", "campus": "Moorselbaan"}, {"date": "2026-03-16", "campus": "Merestraat"}, {"date": "2026-04-07", "campus": "Moorselbaan"}, {"date": "2026-04-20", "campus": "Merestraat"}, {"date": "2026-05-04", "campus": "Moorselbaan"}, {"date": "2026-05-18", "campus": "Merestraat"}, {"date": "2026-06-01", "campus": "Moorselbaan"}, {"date": "2026-06-15", "campus": "Merestraat"}, {"date": "2026-07-06", "campus": "Moorselbaan"}, {"date": "2026-07-22", "campus": "Merestraat"}, {"date": "2026-08-03", "campus": "Moorselbaan"}, {"date": "2026-08-17", "campus": "Merestraat"}, {"date": "2026-08-31", "campus": "Moorselbaan"}, {"date": "2026-09-14", "campus": "Merestraat"}, {"date": "2026-09-28", "campus": "Moorselbaan"}, {"date": "2026-10-12", "campus": "Merestraat"}, {"date": "2026-10-26", "campus": "Moorselbaan"}, {"date": "2026-11-09", "campus": "Merestraat"}, {"date": "2026-11-23", "campus": "Moorselbaan"}, {"date": "2026-12-07", "campus": "Merestraat"}, {"date": "2026-12-21", "campus": "Moorselbaan"}, {"date": "2027-01-04", "campus": "Merestraat"}, {"date": "2027-01-18", "campus": "Moorselbaan"}, {"date": "2027-02-01", "campus": "Merestraat"}, {"date": "2027-02-15", "campus": "Moorselbaan"}, {"date": "2027-03-01", "campus": "Merestraat"}, {"date": "2027-03-15", "campus": "Moorselbaan"}, {"date": "2027-03-29", "campus": "Merestraat"}, {"date": "2027-04-12", "campus": "Moorselbaan"}, {"date": "2027-04-26", "campus": "Merestraat"}, {"date": "2027-05-10", "campus": "Moorselbaan"}, {"date": "2027-05-24", "campus": "Merestraat"}, {"date": "2027-06-07", "campus": "Moorselbaan"}, {"date": "2027-06-21", "campus": "Merestraat"}, {"date": "2027-07-05", "campus": "Moorselbaan"}, {"date": "2027-07-19", "campus": "Merestraat"}, {"date": "2027-08-02", "campus": "Moorselbaan"}, {"date": "2027-08-16", "campus": "Merestraat"}, {"date": "2027-08-30", "campus": "Moorselbaan"}, {"date": "2027-09-13", "campus": "Merestraat"}, {"date": "2027-09-27", "campus": "Moorselbaan"}, {"date": "2027-10-11", "campus": "Merestraat"}, {"date": "2027-10-25", "campus": "Moorselbaan"}, {"date": "2027-11-08", "campus": "Merestraat"}, {"date": "2027-11-22", "campus": "Moorselbaan"}, {"date": "2027-12-06", "campus": "Merestraat"}, {"date": "2027-12-20", "campus": "Moorselbaan"}, {"date": "2028-01-03", "campus": "Merestraat"}, {"date": "2028-01-17", "campus": "Moorselbaan"}, {"date": "2028-01-31", "campus": "Merestraat"}, {"date": "2028-02-14", "campus": "Moorselbaan"}, {"date": "2028-02-28", "campus": "Merestraat"}, {"date": "2028-03-13", "campus": "Moorselbaan"}, {"date": "2028-03-27", "campus": "Merestraat"}, {"date": "2028-04-10", "campus": "Moorselbaan"}, {"date": "2028-04-24", "campus": "Merestraat"}, {"date": "2028-05-08", "campus": "Moorselbaan"}, {"date": "2028-05-22", "campus": "Merestraat"}, {"date": "2028-06-05", "campus": "Moorselbaan"}, {"date": "2028-06-19", "campus": "Merestraat"}, {"date": "2028-07-03", "campus": "Moorselbaan"}, {"date": "2028-07-17", "campus": "Merestraat"}, {"date": "2028-07-31", "campus": "Moorselbaan"}, {"date": "2028-08-14", "campus": "Merestraat"}, {"date": "2028-08-28", "campus": "Moorselbaan"}, {"date": "2028-09-11", "campus": "Merestraat"}, {"date": "2028-09-25", "campus": "Moorselbaan"}, {"date": "2028-10-09", "campus": "Merestraat"}, {"date": "2028-10-23", "campus": "Moorselbaan"}, {"date": "2028-11-06", "campus": "Merestraat"}, {"date": "2028-11-20", "campus": "Moorselbaan"}, {"date": "2028-12-04", "campus": "Merestraat"}, {"date": "2028-12-18", "campus": "Moorselbaan"}, {"date": "2029-01-01", "campus": "Merestraat"}, {"date": "2029-01-15", "campus": "Moorselbaan"}, {"date": "2029-01-29", "campus": "Merestraat"}, {"date": "2029-02-12", "campus": "Moorselbaan"}, {"date": "2029-02-26", "campus": "Merestraat"}, {"date": "2029-03-12", "campus": "Moorselbaan"}, {"date": "2029-03-26", "campus": "Merestraat"}, {"date": "2029-04-09", "campus": "Moorselbaan"}, {"date": "2029-04-23", "campus": "Merestraat"}, {"date": "2029-05-07", "campus": "Moorselbaan"}, {"date": "2029-05-21", "campus": "Merestraat"}, {"date": "2029-06-04", "campus": "Moorselbaan"}, {"date": "2029-06-18", "campus": "Merestraat"}, {"date": "2029-07-02", "campus": "Moorselbaan"}, {"date": "2029-07-16", "campus": "Merestraat"}, {"date": "2029-07-30", "campus": "Moorselbaan"}, {"date": "2029-08-13", "campus": "Merestraat"}, {"date": "2029-08-27", "campus": "Moorselbaan"}, {"date": "2029-09-10", "campus": "Merestraat"}, {"date": "2029-09-24", "campus": "Moorselbaan"}, {"date": "2029-10-08", "campus": "Merestraat"}, {"date": "2029-10-22", "campus": "Moorselbaan"}, {"date": "2029-11-05", "campus": "Merestraat"}, {"date": "2029-11-19", "campus": "Moorselbaan"}, {"date": "2029-12-03", "campus": "Merestraat"}, {"date": "2029-12-17", "campus": "Moorselbaan"}, {"date": "2029-12-31", "campus": "Merestraat"}, {"date": "2030-01-14", "campus": "Moorselbaan"}, {"date": "2030-01-28", "campus": "Merestraat"}, {"date": "2030-02-11", "campus": "Moorselbaan"}, {"date": "2030-02-25", "campus": "Merestraat"}, {"date": "2030-03-11", "campus": "Moorselbaan"}, {"date": "2030-03-25", "campus": "Merestraat"}, {"date": "2030-04-08", "campus": "Moorselbaan"}, {"date": "2030-04-22", "campus": "Merestraat"}, {"date": "2030-05-06", "campus": "Moorselbaan"}, {"date": "2030-05-20", "campus": "Merestraat"}, {"date": "2030-06-03", "campus": "Moorselbaan"}, {"date": "2030-06-17", "campus": "Merestraat"}, {"date": "2030-07-01", "campus": "Moorselbaan"}, {"date": "2030-07-15", "campus": "Merestraat"}, {"date": "2030-07-29", "campus": "Moorselbaan"}, {"date": "2030-08-12", "campus": "Merestraat"}, {"date": "2030-08-26", "campus": "Moorselbaan"}, {"date": "2030-09-09", "campus": "Merestraat"}, {"date": "2030-09-23", "campus": "Moorselbaan"}, {"date": "2030-10-07", "campus": "Merestraat"}, {"date": "2030-10-21", "campus": "Moorselbaan"}, {"date": "2030-11-04", "campus": "Merestraat"}, {"date": "2030-11-18", "campus": "Moorselbaan"}, {"date": "2030-12-02", "campus": "Merestraat"}, {"date": "2030-12-16", "campus": "Moorselbaan"}, {"date": "2030-12-30", "campus": "Merestraat"}];
+
+  // ---------- Datum helpers (UTC om timezone-issues te vermijden) ----------
+  function parseISODate(iso) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d));
+  }
+  function toISODateUTC(dateObj) {
+    const y = dateObj.getUTCFullYear();
+    const m = String(dateObj.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(dateObj.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  function formatDateBE(dateObj) {
+    const d = String(dateObj.getUTCDate()).padStart(2, "0");
+    const m = String(dateObj.getUTCMonth() + 1).padStart(2, "0");
+    const y = dateObj.getUTCFullYear();
+    return `${d}/${m}/${y}`;
+  }
+  function addDays(dateObj, days) {
+    return new Date(dateObj.getTime() + days * 86400000);
+  }
+  function weekdayMon0(dateObj) {
+    const js = dateObj.getUTCDay(); // 0=Sun..6=Sat
+    return (js + 6) % 7;           // 0=Mon..6=Sun
+  }
+  function nextMondayAfter(dateObj) {
+    // maandag volgend op (altijd strikt NA de datum)
+    const wd = weekdayMon0(dateObj);
+    const daysToAdd = (wd === 0) ? 7 : (7 - wd);
+    return addDays(dateObj, daysToAdd);
+  }
+  function fullMonthsBetween(start, end) {
+    // Excel DATEDIF(...,"m")-achtig: volle maanden
+    let y = end.getUTCFullYear() - start.getUTCFullYear();
+    let m = end.getUTCMonth() - start.getUTCMonth();
+    let months = y * 12 + m;
+    if (end.getUTCDate() < start.getUTCDate()) months -= 1;
+    return Math.max(0, months);
+  }
+
+  // ---------- Opzeg mapping: maanden -> weken ----------
+  function weeksFromMonths(months) {
+    if (months < 3) return 1;
+    if (months < 6) return 2;
+    if (months < 12) return 3;
+    if (months < 18) return 4;
+    if (months < 24) return 5;
+    if (months < 48) return 6;
+    if (months < 60) return 7;
+    if (months < 72) return 9;
+    if (months < 84) return 10;
+    if (months < 96) return 12;
+    return 13;
+  }
+
+  // ---------- Belgische wettelijke feestdagen (statutair) ----------
+  // Vast: 1/1, 1/5, 21/7, 15/8, 1/11, 11/11, 25/12
+  // Variabel o.b.v. Pasen: Paasmaandag (E+1), Hemelvaart (E+39), Pinkstermaandag (E+50)
+
+  function easterSundayUTC(year) {
+    // Anonymous Gregorian algorithm (Meeus/Jones/Butcher)
+    const a = year % 19;
+    const b = Math.floor(year / 100);
+    const c = year % 100;
+    const d = Math.floor(b / 4);
+    const e = b % 4;
+    const f = Math.floor((b + 8) / 25);
+    const g = Math.floor((b - f + 1) / 3);
+    const h = (19*a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4);
+    const k = c % 4;
+    const l = (32 + 2*e + 2*i - h - k) % 7;
+    const m = Math.floor((a + 11*h + 22*l) / 451);
+    const month = Math.floor((h + l - 7*m + 114) / 31);
+    const day = ((h + l - 7*m + 114) % 31) + 1;
+    return new Date(Date.UTC(year, month - 1, day));
+  }
+
+  const holidayCache = new Map(); // year -> Map(iso->name)
+
+  function belgianStatutoryHolidaysSet(year) {
+    if (holidayCache.has(year)) return holidayCache.get(year);
+
+    const set = new Map();
+    const fixed = [
+      { m:1, d:1, name:"Nieuwjaar" },
+      { m:5, d:1, name:"Dag van de Arbeid" },
+      { m:7, d:21, name:"Nationale feestdag" },
+      { m:8, d:15, name:"O.L.V. Hemelvaart" },
+      { m:11, d:1, name:"Allerheiligen" },
+      { m:11, d:11, name:"Wapenstilstand" },
+      { m:12, d:25, name:"Kerstmis" }
+    ];
+    for (const x of fixed) {
+      const dt = new Date(Date.UTC(year, x.m - 1, x.d));
+      set.set(toISODateUTC(dt), x.name);
+    }
+
+    const easter = easterSundayUTC(year);
+    const easterMonday = addDays(easter, 1);
+    const ascension = addDays(easter, 39);
+    const whitMonday = addDays(easter, 50);
+
+    set.set(toISODateUTC(easterMonday), "Paasmaandag");
+    set.set(toISODateUTC(ascension), "O.L.H. Hemelvaart");
+    set.set(toISODateUTC(whitMonday), "Pinkstermaandag");
+
+    holidayCache.set(year, set);
+    return set;
+  }
+
+  function isStatHoliday(dateObj) {
+    const y = dateObj.getUTCFullYear();
+    const iso = toISODateUTC(dateObj);
+    const set = belgianStatutoryHolidaysSet(y);
+    return set.has(iso) ? set.get(iso) : null;
+  }
+
+  // ---------- Onthaaldag selectie met feestdag-skip ----------
+  function firstOnthaaldagOnOrAfter(targetDate) {
+    const sorted = ONTHAALDAGEN.slice().sort((a,b) => parseISODate(a.date) - parseISODate(b.date));
+    let idx = sorted.findIndex(x => parseISODate(x.date).getTime() >= targetDate.getTime());
+    if (idx === -1) return { chosen: null, skipped: [] };
+
+    const skipped = [];
+    while (idx < sorted.length) {
+      const cand = sorted[idx];
+      const d = parseISODate(cand.date);
+      const holidayName = isStatHoliday(d);
+      if (holidayName) {
+        skipped.push({ date: cand.date, campus: cand.campus, holiday: holidayName });
+        idx += 1;
+        continue;
+      }
+      return { chosen: cand, chosenDate: d, skipped };
+    }
+    return { chosen: null, skipped };
+  }
+
+  // ---------- UI ----------
+  const startDateEl = document.getElementById("startDate");
+  const announceDateEl = document.getElementById("announceDate");
+  const calcBtn = document.getElementById("calcBtn");
+  const resetBtn = document.getElementById("resetBtn");
+  const msgEl = document.getElementById("msg");
+  const skipInfoEl = document.getElementById("skipInfo");
+
+  function setMsg(type, html) {
+    msgEl.className = "msg " + type;
+    msgEl.innerHTML = html;
+    msgEl.style.display = "block";
+  }
+  function clearMsg() {
+    msgEl.style.display = "none";
+    msgEl.innerHTML = "";
+    msgEl.className = "msg";
+  }
+  function setOutput(values) {
+    const rows = document.querySelectorAll("#output .outrow strong");
+    values.forEach((v,i) => rows[i].textContent = v);
+  }
+  function updateButtonState() {
+    calcBtn.disabled = !(startDateEl.value && announceDateEl.value);
+  }
+
+  startDateEl.addEventListener("input", updateButtonState);
+  announceDateEl.addEventListener("input", updateButtonState);
+
+  resetBtn.addEventListener("click", () => {
+    startDateEl.value = "";
+    announceDateEl.value = "";
+    setOutput(["—","—","—","—","—","—","—"]);
+    skipInfoEl.innerHTML = "";
+    clearMsg();
+    updateButtonState();
+  });
+
+  calcBtn.addEventListener("click", () => {
+    clearMsg();
+    skipInfoEl.innerHTML = "";
+
+    const start = startDateEl.value ? parseISODate(startDateEl.value) : null;
+    const announce = announceDateEl.value ? parseISODate(announceDateEl.value) : null;
+
+    if (!start || !announce) {
+      setMsg("warn", "⚠️ Vul beide datums in.");
+      return;
+    }
+    if (announce.getTime() < start.getTime()) {
+      setMsg("warn", "⚠️ Aankondigingsdatum kan niet vóór de startdatum liggen.");
+      setOutput(["—","—","—","—","—","—","—"]);
+      return;
+    }
+
+    const months = fullMonthsBetween(start, announce);
+    const weeks = weeksFromMonths(months);
+    const noticeStart = nextMondayAfter(announce);
+    const noticeEnd = addDays(noticeStart, weeks * 7 - 1);
+    const target = addDays(noticeEnd, 1);
+
+    const res = firstOnthaaldagOnOrAfter(target);
+
+    const onthDateStr = res.chosen ? formatDateBE(res.chosenDate) : "Geen onthaaldag gevonden (buiten 2030)";
+    const campusStr = res.chosen ? res.chosen.campus : "—";
+
+    setOutput([
+      String(months),
+      String(weeks),
+      formatDateBE(noticeStart),
+      formatDateBE(noticeEnd),
+      formatDateBE(target),
+      onthDateStr,
+      campusStr
+    ]);
+
+    if (res.skipped.length) {
+      const items = res.skipped.map(x => {
+        const d = parseISODate(x.date);
+        return `<li><span class="mono">${x.date}</span> (${formatDateBE(d)}) — ${x.campus} → <strong>${x.holiday}</strong></li>`;
+      }).join("");
+      skipInfoEl.innerHTML = `<div class="small"><strong>Opgelet:</strong> volgende onthaaldag(en) vielen op een wettelijke feestdag en zijn overgeslagen:<ul>${items}</ul></div>`;
+    }
+
+    setMsg("ok", `✅ Anciënniteit: <strong>${months}</strong> volle maanden → <strong>${weeks}</strong> weken opzeg.`);
+  });
+
+  // Render onthaaldagenlijst
+  (function renderList() {
+    const list = document.getElementById('onthaaldagenList');
+    const ul = document.createElement('ul');
+    ONTHAALDAGEN.slice().sort((a,b) => parseISODate(a.date) - parseISODate(b.date)).forEach(x => {
+      const li = document.createElement('li');
+      li.textContent = `${formatDateBE(parseISODate(x.date))} — ${x.campus}`;
+      ul.appendChild(li);
+    });
+    list.appendChild(ul);
+  })();
+
+  updateButtonState();
+</script>
+</body>
+</html>
